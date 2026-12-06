@@ -211,6 +211,7 @@ kbd { font-family: var(--font); font-size: 12px; font-weight: 600; padding: 1px 
 .day .tick svg { width: 14px; height: 14px; }
 .day.today .tick:not(.on) { border-style: dashed; border-color: var(--ink); }
 .day.today { color: var(--ink); }
+.home-main { display: grid; gap: 18px; }
 .cont { display: grid; gap: 10px; }
 .contcard { width: 100%; min-height: 72px; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; border: 0; border-radius: 22px; background: var(--card); box-shadow: var(--card-shadow); color: var(--ink); }
 .contcard .info { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -400,7 +401,9 @@ html.calm .confetti { display: none; }
 /* ---------- desktop: floating side menu ---------- */
 @media (min-width: 960px) {
   .tabbar { display: none; }
-  .topnav { display: block; position: fixed; z-index: 20; left: 24px; top: 24px; width: 232px; }
+  /* one centred shell, at most 1360px wide: the side menu sits at its left edge and the content fills the rest */
+  :root { --gut: max(24px, calc((100vw - 1360px) / 2)); }
+  .topnav { display: block; position: fixed; z-index: 20; left: var(--gut); top: 24px; width: 232px; }
   .side-inner { padding: 18px 12px; border-radius: 28px; background: var(--card); box-shadow: var(--card-shadow); }
   .topnav .brand { padding: 0 10px 16px; }
   .side-nav { position: relative; display: grid; gap: 4px; }
@@ -409,19 +412,22 @@ html.calm .confetti { display: none; }
   .side-nav button { position: relative; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border: 0; border-radius: 24px; background: none; color: var(--ink2); font-size: 16px; font-weight: 600; text-align: left; }
   .side-nav button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .side-nav button[aria-current="page"] { color: var(--ink); font-weight: 700; }
-  .screen-host { padding-left: 280px; }
-  .screen { padding-bottom: 48px; max-width: 820px; padding-top: 24px; }
-  .screen.no-tabs { padding-bottom: 48px; }
-  .screen.wide { max-width: 1080px; padding-left: max(32px, env(safe-area-inset-left, 0px)); padding-right: max(32px, env(safe-area-inset-right, 0px)); }
+  .screen-host { padding-left: calc(var(--gut) + 264px); padding-right: var(--gut); }
+  .screen, .screen.wide { max-width: none; margin: 0; padding: 24px 0 48px; }
+  .screen.settings, .screen.done { max-width: 760px; }
+  .screen.stats { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  .screen.stats > .head { grid-column: 1 / -1; }
+  .screen.stats > .hist-wrap { grid-column: 2; grid-row: 2 / span 3; }
   .screen.home { padding-top: 24px; }
-  .home-main { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: start; }
-  .home-main .hero { grid-row: span 2; margin: 0; padding: 26px; min-height: 340px; align-content: start; }
+  .home-main { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .home-main .hero { grid-row: 1 / span 2; margin: 0; padding: 26px; min-height: 340px; align-content: start; }
+  .home-main .home-cont { grid-column: 2; }
   .home-main .hero h1 { font-size: 52px; max-width: 420px; }
-  .packs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .packs { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
   kbd { display: inline-block; }
-  .pz { grid-template-columns: minmax(0, 540px) minmax(280px, 1fr); column-gap: 36px; row-gap: 16px; align-items: start;
+  .pz { grid-template-columns: minmax(0, min(620px, calc(100vh - 72px))) minmax(300px, 1fr); column-gap: 36px; row-gap: 16px; align-items: start;
     grid-template-areas: "board bar" "board head" "board sel" "board words" "board tools" "board help" "board ."; }
-  .pz-board { grid-row: 1 / span 7; }
+  .pz-board { grid-row: 1 / span 7; max-width: none; justify-self: stretch; }
   .pz-head h1 { font-size: 42px; }
   .pz-sel { justify-content: flex-start; }
   .words li { min-height: 40px; font-size: 15px; }

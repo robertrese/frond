@@ -121,18 +121,24 @@ section('Puzzles');
   // rules: dirs allowed, max share of one direction, every line type, min crossings, even (library spread)
   const RULES = {
     daily: { n: 8, words: [9, 9], dirs: G.ALL, cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2 },
-    easy: { n: 8, words: [6, 8], dirs: [[0, 1], [1, 0]], cap: (c) => Math.ceil(c / 2), lines: '', cross: 0, even: true },
-    medium: { n: 10, words: [10, 12], dirs: [[0, 1], [1, 0], [1, 1], [-1, 1]], cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2, even: true },
-    hard: { n: 12, words: [15, 15], dirs: G.ALL, cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2, even: true },
+    // v6 library rules (every unstarted library puzzle): all four line types and 2+ crossings on every level
+    easy: { gv: 6, n: 8, words: [6, 8], dirs: [[0, 1], [1, 0], [1, 1], [-1, 1]], cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2, evenLines: true, back: [0, 0] },
+    medium: { gv: 6, n: 10, words: [10, 12], dirs: G.ALL, cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2, evenLines: true, back: [1, 3] },
+    hard: { gv: 6, n: 12, words: [15, 15], dirs: G.ALL, cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2, even: true },
+    // v5 library rules, for puzzles a player started before v6: their grids must stay valid
+    easy5: { gv: 5, n: 8, words: [6, 8], dirs: [[0, 1], [1, 0]], cap: (c) => Math.ceil(c / 2), lines: '', cross: 0, even: true, back: [0, 0] },
+    medium5: { gv: 5, n: 10, words: [10, 12], dirs: [[0, 1], [1, 0], [1, 1], [-1, 1]], cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2, even: true, back: [0, 0] },
+    hard5: { gv: 5, n: 12, words: [15, 15], dirs: G.ALL, cap: (c) => Math.floor(c * 0.4 + 1e-9), lines: 'ADHV', cross: 2, even: true },
   };
+  RULES.daily.gv = 5;
+  const reads = (w) => (w.dc < 0 || (w.dc === 0 && w.dr < 0) ? 'back' : 'fwd');
   const checkV5 = (q, kind, label) => {
     const R = RULES[kind], st = (stats[kind] ||= { n: 0, dirs: {}, cross: 0, maxShare: 0, counts: {} });
-    ok(q.gv === 5, label + ' should be made by generator v5, got v' + q.gv);
+    ok(q.gv === R.gv, label + ' should be made by generator v' + R.gv + ', got v' + q.gv);
     ok(q.n === R.n, label + ' is ' + q.n + 'x' + q.n + ', expected ' + R.n + 'x' + R.n);
     const allowed = new Set(R.dirs.map(key)), per = Object.fromEntries(R.dirs.map((d) => [key(d), 0]));
     for (const w of q.words) {
       ok(allowed.has(key([w.dr, w.dc])), label + ': ' + w.word + ' runs in a direction ' + kind + ' does not allow (' + w.dr + ',' + w.dc + ')');
-      if (kind === 'easy' || kind === 'medium') ok(w.dc > 0 || (w.dc === 0 && w.dr > 0), label + ': ' + w.word + ' reads backwards');
       per[key([w.dr, w.dc])]++;
       st.dirs[key([w.dr, w.dc])] = (st.dirs[key([w.dr, w.dc])] || 0) + 1;
     }
@@ -140,6 +146,8 @@ section('Puzzles');
     ok(most <= R.cap(q.words.length), label + ': one direction has ' + most + ' of ' + q.words.length + ' words ' + JSON.stringify(per));
     const lines = [...new Set(q.words.map((w) => lineType(w.dr, w.dc)))].sort().join('');
     if (R.lines) ok(lines === R.lines, label + ': missing a line type (has ' + lines + ')');
+    if (R.back) { const b = q.words.filter((w) => reads(w) === 'back').length; ok(b >= R.back[0] && b <= R.back[1], label + ': ' + b + ' backwards words, expected ' + R.back.join('-')); }
+    if (R.evenLines) { const t = {}; for (const w of q.words) t[lineType(w.dr, w.dc)] = (t[lineType(w.dr, w.dc)] || 0) + 1; const v = Object.values(t); ok(Math.max(...v) - Math.min(...v) <= 1, label + ': line types are uneven ' + JSON.stringify(t)); }
     if (R.even) { const v = Object.values(per); ok(Math.max(...v) - Math.min(...v) <= 2, label + ': directions are uneven ' + JSON.stringify(per)); }
     const cross = crossingsOf(q);
     ok(cross >= R.cross, label + ': only ' + cross + ' crossings, needs ' + R.cross);
@@ -159,6 +167,8 @@ section('Puzzles');
       count(i < G.PER_PACK ? 'library ' + lv : 'spare ' + lv);
       // puzzles a player started under an earlier version keep that grid, so those must stay valid too
       if (i < G.PER_PACK) {
+        const q5 = G.puzzle(id, 5);
+        verify(q5, R.words, label + ' (started under v5)'); checkV5(q5, lv + '5', label + ' (started under v5)'); count('v5 library');
         const c3 = G.LEVELS3[lv];
         verify(G.puzzle(id, 4), [c3.min, c3.max], label + ' (started under v4)'); count('v4 library');
         if (p.legacy) {
@@ -192,7 +202,9 @@ section('Puzzles');
   for (const [d, v] of [['2026-11-02', 1], ['2026-11-04', 1], ['2026-11-05', 2], ['2026-11-06', 4], ['2026-11-13', 4], [G.GEN5_FROM, 5], ['2026-12-25', 5]]) {
     ok(G.releasedVersion(d) === v && G.versionOf('d:' + d, none, d) === v, 'the ' + d + ' daily should be v' + v + ' on its own day');
   }
-  ok(G.versionOf('p:herbs:easy:0', none) === 5 && G.versionOf('p:ghana:hard:0', none) === 5, 'new library puzzles should use v5');
+  ok(G.versionOf('p:herbs:easy:0', none) === 6 && G.versionOf('p:ghana:hard:0', none) === 6, 'new library puzzles should use v6');
+  ok(G.versionOf('p:herbs:easy:0', { solved: {}, progress: { 'p:herbs:easy:0': { found: [], elapsed: 9, hints: 0, hintCells: [], at: 1, gv: 5 } } }) === 5 && G.versionOf('p:herbs:medium:1', { solved: { 'p:herbs:medium:1': { time: 80, hints: 0, at: 1, found: [], gv: 5 } }, progress: {} }) === 5, 'started and solved library puzzles keep their v5 grids');
+  ok(G.versionOf('d:2026-12-06', none, '2026-12-06') === 5 && G.versionOf('d:2026-11-07', none, '2026-12-06') === 5, 'dailies (today and unstarted old ones) stay on the v5 daily rules, which already mix all four line types');
   // a past daily from before v5: unstarted (or only opened) → v5; started or solved → the grid the player had
   {
     const id = 'd:2026-11-07', later = '2026-11-23', blank = { found: [], elapsed: 40, hints: 0, hintCells: [], at: 1, gv: 4 };
@@ -314,7 +326,7 @@ section('Puzzles');
   console.log('    (' + G.PACKS.length * 3 * G.PER_PACK + ' are the puzzles players can open; the rest are spare seeds)');
   for (const [kind, st] of Object.entries(stats)) {
     const total = Object.values(st.dirs).reduce((x, y) => x + y, 0);
-    console.log('  ' + kind + ' (v5): ' + st.n + ' puzzles | words ' + Object.entries(st.counts).map(([c, n]) => c + '×' + n).join(' ') +
+    console.log('  ' + kind + ' (v' + RULES[kind].gv + '): ' + st.n + ' puzzles | words ' + Object.entries(st.counts).map(([c, n]) => c + '×' + n).join(' ') +
       ' | biggest share of one direction ' + Math.round(st.maxShare * 100) + '% | avg crossings ' + (st.cross / st.n).toFixed(1) +
       ' | directions ' + Object.values(st.dirs).map((n) => (n / total * 100).toFixed(0) + '%').join(' '));
   }

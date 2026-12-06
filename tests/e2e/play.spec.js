@@ -98,10 +98,12 @@ test('progress is saved after every word and restored exactly after a reload', a
 
 test('library puzzles follow the difficulty rules on screen', async ({ page }) => {
   const rules = {
-    easy: { n: 8, words: [6, 8], dirs: ['0,1', '1,0'], help: 'across and down only' },
-    medium: { n: 10, words: [10, 12], dirs: ['0,1', '1,0', '1,1', '-1,1'], help: 'always reading left to right' },
-    hard: { n: 12, words: [15, 15], dirs: DIRS.map((d) => d.join(',')), help: 'all 8 directions' },
+    // every level mixes all four line types (across, down and both diagonals) and crosses words
+    easy: { n: 8, words: [6, 8], dirs: ['0,1', '1,0', '1,1', '-1,1'], back: [0, 0], help: 'always forwards' },
+    medium: { n: 10, words: [10, 12], dirs: DIRS.map((d) => d.join(',')), back: [1, 3], help: 'a few backwards' },
+    hard: { n: 12, words: [15, 15], dirs: DIRS.map((d) => d.join(',')), back: [0, 15], help: 'all 8 directions' },
   };
+  const lineType = ([dr, dc]) => (dr === 0 ? 'H' : dc === 0 ? 'V' : dr === dc ? 'D' : 'A');
   await page.goto('./');
   for (const [level, r] of Object.entries(rules)) {
     await page.locator('[data-go="library"]:visible').first().click();
@@ -114,6 +116,11 @@ test('library puzzles follow the difficulty rules on screen', async ({ page }) =
     await expect(page.locator('#pz-help')).toContainText(r.help);
     // every listed word sits in the grid only in an allowed direction (locate() finds its reading direction)
     for (const w of p.words) expect(r.dirs, level + ': ' + w.word).toContain(locate(p, w.word).dr + ',' + locate(p, w.word).dc);
+    const where = p.words.map((w) => locate(p, w.word));
+    expect([...new Set(where.map((l) => lineType([l.dr, l.dc])))].sort().join(''), level + ' line types').toBe('ADHV');
+    const backs = where.filter((l) => l.dc < 0 || (l.dc === 0 && l.dr < 0)).length;
+    expect(backs, level + ' backwards words').toBeGreaterThanOrEqual(r.back[0]);
+    expect(backs, level + ' backwards words').toBeLessThanOrEqual(r.back[1]);
     await drag(page, p, p.words[0].word);
     await expect(page.locator('#words li.done')).toHaveCount(1);
     await page.locator('.pz-bar [data-go]').click();
@@ -194,4 +201,28 @@ test('finding every word completes the puzzle, records it, and survives a reload
   await page.locator('[data-go="stats"]:visible').first().click();
   await expect(page.locator('.totals')).toContainText('Puzzles solved');
   await expect(page.locator('.totals div').first()).toContainText('1');
+});
+
+test('the Library opens on Medium for a new player and remembers the last difficulty chosen', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('[data-go="library"]:visible').first().click();
+  await expect(page.locator('[data-diff="medium"]')).toHaveAttribute('aria-checked', 'true');
+  await page.locator('[data-diff="hard"]').click();
+  await page.reload();
+  await page.locator('[data-go="library"]:visible').first().click();
+  await expect(page.locator('[data-diff="hard"]')).toHaveAttribute('aria-checked', 'true');
+  await page.locator('[data-diff="easy"]').click();
+  await page.locator('[data-go="home"]:visible').first().click();
+  await page.locator('[data-go="library"]:visible').first().click();
+  await expect(page.locator('[data-diff="easy"]')).toHaveAttribute('aria-checked', 'true');
+});
+
+test('an Easy puzzle started under the old rules keeps its across-and-down grid', async ({ page }) => {
+  await page.goto('./manifest.webmanifest');
+  await page.evaluate(() => localStorage.setItem('frond.v1', JSON.stringify({ diff: 'easy', solved: {}, progress: { 'p:herbs:easy:0': { found: [], elapsed: 30, hints: 1, hintCells: [], at: Date.now(), gv: 5 } } })));
+  await page.goto('./');
+  await page.locator('.contcard').click();
+  const p = await readPuzzle(page);
+  for (const w of p.words) expect(['0,1', '1,0'], w.word).toContain(locate(p, w.word).dr + ',' + locate(p, w.word).dc);
+  await expect(page.locator('#pz-help')).toContainText('across and down only');
 });

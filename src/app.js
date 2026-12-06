@@ -49,12 +49,24 @@
     medium: { n: 10, min: 10, max: 12, dirs: [[0, 1], [1, 0], [1, 1], [-1, 1]], lineTypes: EVERY_LINE, cap: at40, minCross: 2, even: true },
     hard: { n: 12, min: HARD_WORDS[0], max: HARD_WORDS[1], dirs: ALL, lineTypes: EVERY_LINE, cap: at40, minCross: 2, even: true }
   };
+  // Generator v6 (library puzzles not yet started): every level gets the mixed, crossing style.
+  // Easy uses all four line types but only forwards (across, down, down-right, up-right); Medium
+  // uses all four with 1 to 3 backwards words (back); Hard is unchanged from v5. The 40% cap, the
+  // no-stacking rule and at least 2 crossings apply to all; the even mix is kept per line type.
+  const FWD4 = [[0, 1], [1, 0], [1, 1], [-1, 1]];
+  const LEVELS6 = {
+    easy: { n: 8, min: 6, max: 8, dirs: FWD4, lineTypes: EVERY_LINE, cap: at40, minCross: 2, evenLines: true },
+    medium: { n: 10, min: 10, max: 12, dirs: ALL, lineTypes: EVERY_LINE, cap: at40, minCross: 2, evenLines: true, back: [1, 3] },
+    hard: LEVELS5.hard
+  };
+  // a word reads backwards if it runs right to left, or straight up
+  const isBack = (dr, dc) => dc < 0 || (dc === 0 && dr < 0);
 
   /* ---------- storage ---------- */
   const KEY = 'frond.v1';
   const fresh = () => ({
     settings: { theme: 'system', sound: true, haptics: true, large: false, strong: false, cb: false, motion: false, left: false },
-    diff: 'easy', cat: 'all', solved: {}, progress: {}, last: null
+    diff: 'medium', cat: 'all', solved: {}, progress: {}, last: null
   });
   let S = fresh();
   try {
@@ -186,6 +198,49 @@
     return placed;
   }
 
+  // v6: like v5, but the even mix is kept across line types (so Easy and Medium spread over all
+  // four), and on Medium exactly `want` words read backwards, with want drawn from cfg.back.
+  function placeAll6(grid, chosen, cfg, rnd) {
+    const n = cfg.n, placed = [], spans = [], used = cfg.dirs.map(() => 0), cap = cfg.cap(chosen.length);
+    const usedT = { H: 0, V: 0, D: 0, A: 0 };
+    const want = cfg.back ? cfg.back[0] + Math.floor(rnd() * (cfg.back[1] - cfg.back[0] + 1)) : 0;
+    let backs = 0;
+    for (let i = 0; i < chosen.length; i++) {
+      const w = chosen[i], left = chosen.length - i;
+      const leastT = Math.min(...cfg.lineTypes.map((t) => usedT[t]));
+      let best = null;
+      cfg.dirs.forEach(([dr, dc], di) => {
+        const t = lineTypeOf(dr, dc), back = isBack(dr, dc);
+        if (used[di] >= cap || usedT[t] > leastT) return;
+        if (back ? backs >= want : want - backs >= left) return; // leave room for the backwards words still owed
+        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+          const r1 = r + dr * (w.length - 1), c1 = c + dc * (w.length - 1);
+          if (r1 < 0 || r1 >= n || c1 < 0 || c1 >= n) continue;
+          let overlap = 0, bad = false;
+          for (let k = 0; k < w.length; k++) {
+            const ch = grid[r + dr * k][c + dc * k];
+            if (ch && ch !== w[k]) { bad = true; break; }
+            if (ch) overlap++;
+          }
+          if (bad || overlap === w.length) continue;
+          const s = lineSpan(dr, dc, r, c, w.length);
+          if (spans.some((x) => stacks(x, s))) continue;
+          const score = Math.min(overlap, 2) * 3 - used[di] * 1.5 + rnd() * 3;
+          if (!best || score > best.score) best = { score, r, c, dr, dc, di, s, back };
+        }
+      });
+      if (!best) return null;
+      for (let k = 0; k < w.length; k++) grid[best.r + best.dr * k][best.c + best.dc * k] = w[k];
+      placed.push({ word: w, r: best.r, c: best.c, dr: best.dr, dc: best.dc });
+      spans.push(best.s);
+      used[best.di]++; usedT[best.s.t]++; if (best.back) backs++;
+    }
+    const covered = new Map();
+    for (const p of placed) for (let k = 0; k < p.word.length; k++) { const key = (p.r + p.dr * k) + ',' + (p.c + p.dc * k); covered.set(key, (covered.get(key) || 0) + 1); }
+    if ([...covered.values()].filter((v) => v > 1).length < cfg.minCross) return null;
+    return placed;
+  }
+
   function generate(words, cfg, seed, gv = 1) {
     for (let attempt = 0; attempt < 40; attempt++) {
       const rnd = rng(hash(seed + '#' + attempt));
@@ -204,7 +259,7 @@
       let placed = [];
       if (gv >= 5) {
         if (chosen.length !== count) continue;
-        placed = placeAll5(grid, chosen, cfg, rnd);
+        placed = cfg.evenLines ? placeAll6(grid, chosen, cfg, rnd) : placeAll5(grid, chosen, cfg, rnd);
         if (!placed) continue;
       } else {
         const used = cfg.dirs.map(() => 0);
@@ -294,7 +349,7 @@
     }
     const rec = st && (st.progress[id] || st.solved[id]);
     if (rec) return rec.gv || 1;
-    return 5;
+    return 6;
   }
   const wordsFor = (pack, gv) => (gv >= 4 || !pack.legacy ? pack.words : pack.legacy);
 
@@ -325,7 +380,7 @@
       out = { ...build(wordsFor(pack, gv), gv >= 5 ? DAILY5 : DAILY, 'daily:' + parts[1], gv), id, kind: 'daily', date: parts[1], pack, title: pack.name, number: k + 1 };
     } else {
       const pack = PACK[parts[1]], level = parts[2], idx = Number(parts[3]);
-      out = { ...build(wordsFor(pack, gv), gv >= 5 ? LEVELS5[level] : gv >= 3 ? LEVELS3[level] : LEVELS[level], id, gv), id, kind: 'pack', pack, level, idx, title: pack.name };
+      out = { ...build(wordsFor(pack, gv), gv >= 6 ? LEVELS6[level] : gv >= 5 ? LEVELS5[level] : gv >= 3 ? LEVELS3[level] : LEVELS[level], id, gv), id, kind: 'pack', pack, level, idx, title: pack.name };
     }
     out.gv = gv;
     out.display = gv >= 4 ? out.pack.display : {};
@@ -563,8 +618,8 @@
         '<section class="card streak" aria-labelledby="h-streak"><div class="streak-top"><div><p class="eyebrow" id="h-streak">Daily streak</p><b>' + cur + '</b> <span style="font-weight:700">' + (cur === 1 ? 'day' : 'days') + '</span></div><p class="eyebrow">Best ' + best + '</p></div>' +
           '<ol class="week" aria-label="Last seven days">' + week + '</ol>' +
           (cur === 0 ? '<p class="fine">Solve today’s puzzle to start a streak.</p>' : '') + '</section>' +
+        '<section class="home-cont" aria-labelledby="h-cont"><div class="section-title"><h2 id="h-cont">Continue playing</h2></div>' + cont + '</section>' +
       '</div>' +
-      '<section aria-labelledby="h-cont"><div class="section-title"><h2 id="h-cont">Continue playing</h2></div>' + cont + '</section>' +
     '</div>';
   }
 
@@ -572,7 +627,7 @@
   function viewLibrary() {
     const cats = [{ id: 'all', name: 'All' }, ...DATA.categories];
     const list = PACKS.filter((p) => S.cat === 'all' || p.cat === S.cat);
-    return '<div class="screen">' +
+    return '<div class="screen lib">' +
       '<div class="head"><div><h1>Library</h1><p class="eyebrow" style="margin-top:6px">' + PACKS.length + ' themes · ' + PER_PACK + ' puzzles each</p></div></div>' +
       '<section aria-label="Category"><div class="chips">' + cats.map((c) => '<button type="button" class="chip" data-cat="' + c.id + '" aria-pressed="' + (S.cat === c.id) + '">' + TICK.replace('aria-hidden="true"', 'aria-hidden="true" width="14" height="14"') + c.name + '</button>').join('') + '</div></section>' +
       '<section aria-labelledby="h-diff" style="display:grid;gap:8px"><h2 id="h-diff" class="sr">Difficulty</h2><div class="seg" role="radiogroup" aria-labelledby="h-diff">' +
@@ -654,6 +709,7 @@
   // how words can run, in the player's words (matches each generator version's rules)
   function directionsText(p) {
     if (p.kind === 'daily' && p.gv >= 5) return 'in all 8 directions, including backwards';
+    if (p.kind === 'pack' && p.gv >= 6) return { easy: 'across, down and diagonally, always forwards', medium: 'in every direction, with a few backwards', hard: 'in all 8 directions, including backwards' }[p.level];
     if (p.kind === 'pack' && p.gv >= 3) return { easy: 'across and down only', medium: 'across, down and diagonally, always reading left to right', hard: 'in all 8 directions, including backwards' }[p.level];
     return 'across, down, diagonally' + (p.kind === 'daily' || p.level !== 'easy' ? ' and backwards' : '');
   }
@@ -952,7 +1008,7 @@
     const share = 'Frond · ' + p.title + (p.kind === 'daily' ? ' · No. ' + p.number : ' · ' + LEVELS[p.level].label) + '\n' +
       clock(run.time) + ' · ' + p.words.length + ' words · ' + (run.hints ? run.hints + (run.hints === 1 ? ' hint' : ' hints') : 'no hints') + '\n' +
       p.words.map((_, i) => (i < run.hints ? '□' : '■')).join('');
-    return '<div class="screen no-tabs">' +
+    return '<div class="screen done no-tabs">' +
       '<div class="done-top"><button class="btn ghost" type="button" data-go="' + (p.kind === 'daily' ? 'home' : 'library') + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Close</button></div>' +
       '<div class="celebrate">' + (fresh ? confettiHTML() : '') + '<h1 class="big-stamp">' + esc(p.pack.done) + '</h1>' +
       '<p class="done-sub">' + esc(p.title) + (p.kind === 'daily' ? ' · daily No. ' + p.number : ' · ' + LEVELS[p.level].label + ' puzzle ' + (p.idx + 1)) + '</p></div>' +
@@ -984,7 +1040,7 @@
     const fast = times.length ? clock(Math.min(...times)) : '–';
     const clean = all.filter((r) => !r.hints).length;
     const toBeat = best - cur;
-    return '<div class="screen">' +
+    return '<div class="screen stats">' +
       '<div class="head"><div><h1>Stats</h1><p class="eyebrow" style="margin-top:6px">Your puzzles on this device</p></div></div>' +
       '<section class="bigstreak" aria-label="Streak"><div><p class="eyebrow">Current streak</p><p style="display:flex;align-items:baseline;gap:6px;margin-top:2px"><b>' + cur + '</b><span style="font-weight:700;font-size:18px">' + (cur === 1 ? 'day' : 'days') + '</span></p></div>' +
         '<div><p class="eyebrow">Best streak</p><p style="display:flex;align-items:baseline;gap:6px;margin-top:2px"><b>' + best + '</b><span style="font-weight:700;font-size:18px">' + (best === 1 ? 'day' : 'days') + '</span></p><p class="fine" style="margin-top:4px">' + (cur === 0 ? 'Solve today’s puzzle to start' : toBeat > 0 ? toBeat + ' more to beat it' : 'This is your best yet') + '</p></div></section>' +
@@ -1026,7 +1082,7 @@
     const s = S.settings;
     const row = (k, label, note, off) => '<div class="setrow' + (off ? ' unavailable' : '') + '"><label for="set-' + k + '"><b>' + label + '</b><span>' + (off || note) + '</span></label>' +
       '<span class="sw"><input type="checkbox" role="switch" id="set-' + k + '" data-set="' + k + '"' + (s[k] && !off ? ' checked' : '') + (off ? ' disabled' : '') + '><i aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M2.4 7.4l2.8 2.8 6.2-6.8"/></svg></i></span></div>';
-    return '<div class="screen">' +
+    return '<div class="screen settings">' +
       '<div class="head"><div><h1>Settings</h1></div></div>' +
       '<section class="setgroup" aria-labelledby="h-theme"><h2 id="h-theme">Theme</h2>' +
         '<div class="seg theme" role="radiogroup" aria-labelledby="h-theme">' + [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match device']].map(([k, l]) =>
